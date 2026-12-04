@@ -1,8 +1,8 @@
-import { App, Modal, normalizePath, Notice, PluginSettingTab, Setting, moment } from "obsidian";
+import { App, Modal, normalizePath, Notice, PluginSettingTab, Setting } from "obsidian";
 import type { Messages } from "./i18n";
 import type PropertyReactions from "./main";
 import type { Change } from "./main";
-import { newRule, validRule, type Condition, type Operator, type Rule, type ValueMode } from "./rules";
+import { localTimestamp, newRule, validRule, type Condition, type Operator, type Rule, type ValueMode } from "./rules";
 
 export class ReactionsSettings extends PluginSettingTab {
   constructor(app: App, private readonly plugin: PropertyReactions) {
@@ -232,8 +232,10 @@ export class HistoryModal extends Modal {
 
   private renderChange(change: Change): void {
     const m = this.plugin.messages;
-    const desc = document.createDocumentFragment();
-    desc.append(`${moment(change.time).format("YYYY-MM-DD HH:mm:ss")} · ${change.rule}`);
+    const date = new Date(change.time);
+    const time = Number.isNaN(date.getTime()) ? change.time : localTimestamp(date).replace("T", " ");
+    const desc = createFragment();
+    desc.append(`${time} · ${change.rule}`);
     desc.createEl("br");
     desc.createEl("code", { text: change.property });
     desc.append(" · ");

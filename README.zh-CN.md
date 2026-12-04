@@ -43,4 +43,4 @@
 
 使用 Node.js 22 或更新版本。运行 `npm test` 检查规则逻辑，运行 `npm run build` 检查类型并打包。开发时可运行 `npm run dev` 监听代码改动。
 
-在空白测试 Vault 中添加几篇示例笔记。分别从 Bases 和笔记属性区把 `status` 从 `todo` 改为 `done`，检查 Markdown 文件的 YAML。另用已是 `done`、已有 `completed`、标签不符和文件夹不符的笔记检查保护条件，并从修改记录中撤销一次写入。
+在空白测试 Vault 中添加几篇示例笔记。分别从 Bases 和笔记属性区把 `status` 从 `in-progress` 改为 `done`，检查 Markdown 文件的 YAML。另用已是 `done`、已有 `completed`、标签不符和文件夹不符的笔记检查保护条件，并从修改记录中撤销一次写入。

@@ -23,7 +23,7 @@ export interface Change {
 
 type PropertyChange = { key: string; before: unknown; after: unknown };
 
-const skipWrite = Symbol("skipWrite");
+const skipWrite = new Error("No property update");
 
 function asProperties(value: unknown): Properties | undefined {
   if (value == null) return {};

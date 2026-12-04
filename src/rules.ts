@@ -106,12 +106,16 @@ export function shouldReact(
     && rule.guards.every((condition) => matches(condition, current));
 }
 
-export function actionValue(action: Rule["action"], date: Date): unknown {
-  if (action.mode === "fixed") return readValue(action.value);
+export function localTimestamp(date: Date): string {
   const pad = (number: number) => String(number).padStart(2, "0");
   const day = [String(date.getFullYear()).padStart(4, "0"), pad(date.getMonth() + 1), pad(date.getDate())].join("-");
-  if (action.mode === "date") return day;
   return day + "T" + [date.getHours(), date.getMinutes(), date.getSeconds()].map(pad).join(":");
+}
+
+export function actionValue(action: Rule["action"], date: Date): unknown {
+  if (action.mode === "fixed") return readValue(action.value);
+  const timestamp = localTimestamp(date);
+  return action.mode === "date" ? timestamp.slice(0, 10) : timestamp;
 }
 
 export function validRule(rule: Rule): boolean {

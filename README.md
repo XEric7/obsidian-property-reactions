@@ -43,4 +43,4 @@ Rule evaluation, property updates, and change history all stay in the vault. The
 
 Use Node.js 22 or later. Run `npm test` for automated tests, `npm run build` for type checking and bundling, and `npm run dev` to rebuild while editing.
 
-For a manual check, create sample notes in a separate test vault. Change `status` from `todo` to `done` in Bases and in the note Properties, then inspect the YAML. Also check notes already marked `done`, a note with an existing `completed` value, and notes outside the tag or folder scope. Finally, undo a write from the change history.
+For a manual check, create sample notes in a separate test vault. Change `status` from `in-progress` to `done` in Bases and in the note Properties, then inspect the YAML. Also check notes already marked `done`, a note with an existing `completed` value, and notes outside the tag or folder scope. Finally, undo a write from the change history.
