@@ -10,8 +10,8 @@ Property Reactions follows Obsidian’s language setting. Chinese locales use Si
 
 ## Manual installation
 
-1. Run `npm ci` and `npm run build` in this repository.
-2. Copy the generated `main.js` and the repository’s `manifest.json` to `.obsidian/plugins/property-reactions/` in your vault.
+1. Download `main.js` and `manifest.json` from [GitHub Releases](https://github.com/XEric7/obsidian-property-reactions/releases). To build from source, run `npm ci` and `npm run build`.
+2. Copy both files to `.obsidian/plugins/property-reactions/` in your vault.
 3. Enable Property Reactions in **Settings → Community plugins**. A fresh install has no rules, and new rules are disabled by default.
 
 ## Example rule
@@ -36,6 +36,8 @@ This rule writes only when `status` transitions to `done` and the other requirem
 Open **Change history** in plugin settings or run **Property Reactions: View change history** from the command palette. Each entry shows the timestamp, rule, note path, property, and its previous and new values. Rules and history are saved in the plugin’s data file for the current vault.
 
 Undo restores the previous value or removes the property if it was initially absent. To undo several changes to the same property in one note, start with the latest entry. If the current value differs from the recorded written value, undo leaves the current value intact. Renaming a note while the plugin is running updates its history entries.
+
+Rule evaluation, property updates, and change history all stay in the vault. The source code is available under the [MIT license](LICENSE).
 
 ## Development and testing
 

@@ -10,8 +10,8 @@
 
 ## 安装
 
-1. 在项目目录运行 `npm ci` 和 `npm run build`。
-2. 将生成的 `main.js` 和项目中的 `manifest.json` 复制到目标 Vault 的 `.obsidian/plugins/property-reactions/`。
+1. 从 [GitHub Releases](https://github.com/XEric7/obsidian-property-reactions/releases) 下载 `main.js` 和 `manifest.json`。如需从源码构建，在项目目录运行 `npm ci` 和 `npm run build`。
+2. 将两个文件复制到目标 Vault 的 `.obsidian/plugins/property-reactions/`。
 3. 在 Obsidian 的「设置 → 第三方插件」中启用 Property Reactions。插件初次安装时没有规则，新建规则也默认关闭。
 
 ## 示例规则
@@ -36,6 +36,8 @@
 从插件设置的「修改记录」或命令面板里的「Property Reactions: 查看修改记录」打开历史。每条记录显示写入时间、规则、笔记路径、属性和前后值。规则与历史保存在当前 Vault 的插件数据文件中，重启后可继续查看和撤销。
 
 撤销会恢复原值。如果当时没有该属性，撤销会删除该属性。同一笔记的同一属性有多条记录时，从最新一条开始撤销。若属性已被修改且当前值与记录不同，撤销会保留当前值。运行期间发生的文件重命名会同步到历史记录。
+
+规则判断、属性更新和修改记录都在 Vault 内完成。源代码采用 [MIT 许可证](LICENSE)。
 
 ## 开发和验收
 
