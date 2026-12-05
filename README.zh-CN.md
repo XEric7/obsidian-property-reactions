@@ -10,6 +10,8 @@
 
 ## 安装
 
+Property Reactions 0.1.2 及以上版本要求 Obsidian 1.13.0 或更新版本。
+
 1. 从 [GitHub Releases](https://github.com/XEric7/obsidian-property-reactions/releases) 下载 `main.js` 和 `manifest.json`。如需从源码构建，在项目目录运行 `npm ci` 和 `npm run build`。
 2. 将两个文件复制到目标 Vault 的 `.obsidian/plugins/property-reactions/`。
 3. 在 Obsidian 的「设置 → 第三方插件」中启用 Property Reactions。插件初次安装时没有规则，新建规则也默认关闭。

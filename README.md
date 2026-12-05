@@ -10,6 +10,8 @@ Property Reactions follows Obsidian’s language setting. Chinese locales use Si
 
 ## Manual installation
 
+Property Reactions 0.1.2 and newer require Obsidian 1.13.0 or later.
+
 1. Download `main.js` and `manifest.json` from [GitHub Releases](https://github.com/XEric7/obsidian-property-reactions/releases). To build from source, run `npm ci` and `npm run build`.
 2. Copy both files to `.obsidian/plugins/property-reactions/` in your vault.
 3. Enable Property Reactions in **Settings → Community plugins**. A fresh install has no rules, and new rules are disabled by default.

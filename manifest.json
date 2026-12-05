@@ -1,8 +1,8 @@
 {
   "id": "property-reactions",
   "name": "Property Reactions",
-  "version": "0.1.1",
-  "minAppVersion": "1.9.0",
+  "version": "0.1.2",
+  "minAppVersion": "1.13.0",
   "description": "Update note properties when other properties change. Review and undo automatic edits.",
   "author": "XEric7",
   "authorUrl": "https://github.com/XEric7",

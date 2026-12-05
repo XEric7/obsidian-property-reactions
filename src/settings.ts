@@ -1,4 +1,4 @@
-import { App, Modal, normalizePath, Notice, PluginSettingTab, requireApiVersion, Setting, type SettingDefinitionItem } from "obsidian";
+import { App, Modal, normalizePath, Notice, PluginSettingTab, Setting, type SettingDefinitionItem } from "obsidian";
 import type { Messages } from "./i18n";
 import type PropertyReactions from "./main";
 import type { Change } from "./main";
@@ -21,21 +21,6 @@ export class ReactionsSettings extends PluginSettingTab {
         ...this.ruleRows(),
       ],
     }];
-  }
-
-  override display(): void {
-    // Older Obsidian versions call display() instead of reading the definitions.
-    const { containerEl } = this;
-    const m = this.plugin.messages;
-    containerEl.empty();
-    new Setting(containerEl).setName(m.rules).setDesc(m.rulesDescription).setHeading();
-    new Setting(containerEl)
-      .addButton((button) => button.setButtonText(m.addRule).setCta().onClick(() => this.addRule()))
-      .addButton((button) => button.setButtonText(m.history).onClick(() => this.openHistory()));
-    for (const row of this.ruleRows()) {
-      const setting = new Setting(containerEl).setName(row.name).setDesc(row.desc);
-      row.render(setting);
-    }
   }
 
   private ruleRows() {
@@ -74,13 +59,8 @@ export class ReactionsSettings extends PluginSettingTab {
         .onClick(() => new DeleteRuleModal(this.app, m, rule.name, async () => {
           this.plugin.rules = this.plugin.rules.filter((item) => item !== rule);
           await this.plugin.persist();
-          this.refreshRows();
+          this.update();
         }).open()));
-  }
-
-  private refreshRows(): void {
-    if (requireApiVersion("1.13.0")) this.update();
-    else this.display();
   }
 
   private edit(rule: Rule): void {
@@ -89,7 +69,7 @@ export class ReactionsSettings extends PluginSettingTab {
       if (index < 0) this.plugin.rules.push(draft);
       else this.plugin.rules[index] = draft;
       await this.plugin.persist();
-      this.refreshRows();
+      this.update();
     }).open();
   }
 }
@@ -108,7 +88,7 @@ class DeleteRuleModal extends Modal {
     this.contentEl.createEl("p", { text: m.confirmDelete(this.ruleName) });
     new Setting(this.contentEl)
       .addButton((button) => button.setButtonText(m.cancel).onClick(() => this.close()))
-      .addButton((button) => button.setButtonText(m.delete).setWarning()
+      .addButton((button) => button.setButtonText(m.delete).setDestructive().setCta()
         .onClick(async () => {
           this.close();
           await this.remove();
