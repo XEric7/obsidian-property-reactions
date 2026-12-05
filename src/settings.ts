@@ -1,4 +1,4 @@
-import { App, Modal, normalizePath, Notice, PluginSettingTab, Setting } from "obsidian";
+import { App, Modal, normalizePath, Notice, PluginSettingTab, requireApiVersion, Setting, type SettingDefinitionItem } from "obsidian";
 import type { Messages } from "./i18n";
 import type PropertyReactions from "./main";
 import type { Change } from "./main";
@@ -9,42 +9,78 @@ export class ReactionsSettings extends PluginSettingTab {
     super(app, plugin);
   }
 
-  display(): void {
+  override getSettingDefinitions(): SettingDefinitionItem[] {
+    const m = this.plugin.messages;
+    return [{
+      type: "group" as const,
+      heading: m.rules,
+      desc: m.rulesDescription,
+      items: [
+        { name: m.addRule, action: () => this.addRule() },
+        { name: m.history, action: () => this.openHistory() },
+        ...this.ruleRows(),
+      ],
+    }];
+  }
+
+  override display(): void {
+    // Older Obsidian versions call display() instead of reading the definitions.
     const { containerEl } = this;
     const m = this.plugin.messages;
     containerEl.empty();
+    new Setting(containerEl).setName(m.rules).setDesc(m.rulesDescription).setHeading();
     new Setting(containerEl)
-      .setName(m.rules)
-      .setDesc(m.rulesDescription)
-      .setHeading();
-    new Setting(containerEl).addButton((button) => button
-      .setButtonText(m.addRule).setCta()
-      .onClick(() => this.edit(newRule(window.crypto.randomUUID()))))
-      .addButton((button) => button.setButtonText(m.history)
-        .onClick(() => new HistoryModal(this.app, this.plugin).open()));
+      .addButton((button) => button.setButtonText(m.addRule).setCta().onClick(() => this.addRule()))
+      .addButton((button) => button.setButtonText(m.history).onClick(() => this.openHistory()));
+    for (const row of this.ruleRows()) {
+      const setting = new Setting(containerEl).setName(row.name).setDesc(row.desc);
+      row.render(setting);
+    }
+  }
 
-    for (const rule of this.plugin.rules) {
+  private ruleRows() {
+    const m = this.plugin.messages;
+    return this.plugin.rules.map((rule) => {
       const trigger = rule.trigger.kind === "value"
         ? m.changesTo(rule.trigger.property, rule.trigger.value || '""')
         : m.allTriggerConditions(rule.trigger.conditions.length);
-      new Setting(containerEl)
-        .setName(rule.name)
-        .setDesc(m.ruleSummary(trigger, rule.action.property))
-        .addToggle((toggle) => toggle.setTooltip(rule.enabled ? m.disableRule(rule.name) : m.enableRule(rule.name))
-          .setValue(rule.enabled)
-          .onChange(async (enabled) => {
-            rule.enabled = enabled;
-            toggle.setTooltip(enabled ? m.disableRule(rule.name) : m.enableRule(rule.name));
-            await this.plugin.persist();
-          }))
-        .addButton((button) => button.setButtonText(m.edit).onClick(() => this.edit(rule)))
-        .addButton((button) => button.setButtonText(m.delete)
-          .onClick(() => new DeleteRuleModal(this.app, m, rule.name, async () => {
-            this.plugin.rules = this.plugin.rules.filter((item) => item !== rule);
-            await this.plugin.persist();
-            this.display();
-          }).open()));
-    }
+      return {
+        name: rule.name,
+        desc: m.ruleSummary(trigger, rule.action.property),
+        render: (setting: Setting) => this.renderRule(setting, rule),
+      };
+    });
+  }
+
+  private addRule(): void {
+    this.edit(newRule(window.crypto.randomUUID()));
+  }
+
+  private openHistory(): void {
+    new HistoryModal(this.app, this.plugin).open();
+  }
+
+  private renderRule(setting: Setting, rule: Rule): void {
+    const m = this.plugin.messages;
+    setting.addToggle((toggle) => toggle.setTooltip(rule.enabled ? m.disableRule(rule.name) : m.enableRule(rule.name))
+      .setValue(rule.enabled)
+      .onChange(async (enabled) => {
+        rule.enabled = enabled;
+        toggle.setTooltip(enabled ? m.disableRule(rule.name) : m.enableRule(rule.name));
+        await this.plugin.persist();
+      }))
+      .addButton((button) => button.setButtonText(m.edit).onClick(() => this.edit(rule)))
+      .addButton((button) => button.setButtonText(m.delete)
+        .onClick(() => new DeleteRuleModal(this.app, m, rule.name, async () => {
+          this.plugin.rules = this.plugin.rules.filter((item) => item !== rule);
+          await this.plugin.persist();
+          this.refreshRows();
+        }).open()));
+  }
+
+  private refreshRows(): void {
+    if (requireApiVersion("1.13.0")) this.update();
+    else this.display();
   }
 
   private edit(rule: Rule): void {
@@ -53,7 +89,7 @@ export class ReactionsSettings extends PluginSettingTab {
       if (index < 0) this.plugin.rules.push(draft);
       else this.plugin.rules[index] = draft;
       await this.plugin.persist();
-      this.display();
+      this.refreshRows();
     }).open();
   }
 }
