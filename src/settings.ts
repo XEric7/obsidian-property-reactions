@@ -1,8 +1,26 @@
-import { App, Modal, normalizePath, Notice, PluginSettingTab, Setting, type SettingDefinitionItem } from "obsidian";
+import { App, Modal, Notice, PluginSettingTab, setTooltip, Setting, type SettingDefinitionItem } from "obsidian";
 import type { Messages } from "./i18n";
 import type PropertyReactions from "./main";
 import type { Change } from "./main";
-import { localTimestamp, newRule, validRule, type Condition, type Operator, type Rule, type ValueMode } from "./rules";
+import {
+  equal, localTimestamp, newCondition, newGroup, newRule, operatorsBySource, operatorsFor, requiresValue, validRule,
+  type Condition, type Connector, type Group, type Operator, type Rule, type Source, type ValueMode,
+} from "./rules";
+
+const sources = Object.keys(operatorsBySource) as Source[];
+const valueExamples: Record<Source, string> = {
+  property: "done", tag: "#task", name: "Meeting.md", folder: "Tasks/Work", extension: "md",
+};
+
+function describeGroup(group: Group, m: Messages): string {
+  return group.rows.map(({ connector, node }, index) => {
+    const prefix = index === 0 ? "" : ` ${m[connector]} `;
+    if (node.kind === "group") return `${prefix}(${describeGroup(node, m)})`;
+    const subject = node.source === "property" ? node.property : m.sources[node.source];
+    const value = requiresValue(node.operator) ? ` ${node.value || '""'}` : "";
+    return `${prefix}${subject} ${m.operators[node.operator]}${value}`;
+  }).join("");
+}
 
 export class ReactionsSettings extends PluginSettingTab {
   constructor(app: App, private readonly plugin: PropertyReactions) {
@@ -25,16 +43,11 @@ export class ReactionsSettings extends PluginSettingTab {
 
   private ruleRows() {
     const m = this.plugin.messages;
-    return this.plugin.rules.map((rule) => {
-      const trigger = rule.trigger.kind === "value"
-        ? m.changesTo(rule.trigger.property, rule.trigger.value || '""')
-        : m.allTriggerConditions(rule.trigger.conditions.length);
-      return {
-        name: rule.name,
-        desc: m.ruleSummary(trigger, rule.action.property),
-        render: (setting: Setting) => this.renderRule(setting, rule),
-      };
-    });
+    return this.plugin.rules.map((rule) => ({
+      name: rule.name,
+      desc: m.ruleSummary(describeGroup(rule.when, m), rule.action.property),
+      render: (setting: Setting) => this.renderRule(setting, rule),
+    }));
   }
 
   private addRule(): void {
@@ -66,6 +79,7 @@ export class ReactionsSettings extends PluginSettingTab {
   private edit(rule: Rule): void {
     new RuleModal(this.app, this.plugin.messages, structuredClone(rule), async (draft) => {
       const index = this.plugin.rules.indexOf(rule);
+      if (draft.legacyTrigger && !equal(rule.when, draft.when)) delete draft.legacyTrigger;
       if (index < 0) this.plugin.rules.push(draft);
       else this.plugin.rules[index] = draft;
       await this.plugin.persist();
@@ -106,6 +120,7 @@ class RuleModal extends Modal {
 
   onOpen(): void {
     this.setTitle(this.draft.name ? this.messages.editRule : this.messages.addRule);
+    this.modalEl.addClass("property-reactions-rule-modal");
     this.render();
   }
 
@@ -117,32 +132,11 @@ class RuleModal extends Modal {
     new Setting(el).setName(m.ruleName).addText((input) => input.setValue(rule.name)
       .setPlaceholder(m.exampleRuleName).onChange((value) => { rule.name = value; }));
 
-    new Setting(el).setName(m.when).setHeading();
-    new Setting(el).setName(m.triggerType).addDropdown((input) => input
-      .addOption("value", m.triggerValue)
-      .addOption("conditions", m.triggerConditions)
-      .setValue(rule.trigger.kind).onChange((value) => {
-        rule.trigger.kind = value as Rule["trigger"]["kind"];
-        this.render();
-      }));
-    if (rule.trigger.kind === "value") {
-      new Setting(el).setName(m.propertyName).addText((input) => input.setValue(rule.trigger.property)
-        .setPlaceholder("status").onChange((value) => { rule.trigger.property = value; }));
-      new Setting(el).setName(m.targetValue).setDesc(m.valueHint)
-        .addText((input) => input.setValue(rule.trigger.value).setPlaceholder("done")
-          .onChange((value) => { rule.trigger.value = value; }));
-    } else {
-      this.renderConditions(rule.trigger.conditions, m.addTriggerCondition);
+    new Setting(el).setName(m.when).setDesc(rule.legacyTrigger ? m.legacyHint : m.whenHint).setHeading();
+    this.renderGroup(el, rule.when);
+    if (rule.when.rows.length > 1 || rule.when.rows[0]?.node.kind === "group") {
+      el.createDiv({ cls: "setting-item-description", text: m.groupHint });
     }
-
-    new Setting(el).setName(m.and).setHeading();
-    new Setting(el).setName(m.folder).setDesc(m.folderHint)
-      .addText((input) => input.setValue(rule.scope.folder).setPlaceholder("Tasks")
-        .onChange((value) => { rule.scope.folder = value; }));
-    new Setting(el).setName(m.tag).setDesc(m.tagHint)
-      .addText((input) => input.setValue(rule.scope.tag).setPlaceholder("#task")
-        .onChange((value) => { rule.scope.tag = value; }));
-    this.renderConditions(rule.guards, m.addGuard);
 
     new Setting(el).setName(m.then).setHeading();
     new Setting(el).setName(m.targetProperty).addText((input) => input.setValue(rule.action.property)
@@ -165,14 +159,7 @@ class RuleModal extends Modal {
       .addButton((button) => button.setButtonText(m.cancel).onClick(() => this.close()))
       .addButton((button) => button.setButtonText(m.saveRule).setCta().onClick(async () => {
         rule.name = rule.name.trim();
-        const folder = rule.scope.folder.trim();
-        rule.scope.folder = folder ? normalizePath(folder).replace(/^\/+|\/+$/g, "") : "";
-        rule.scope.tag = rule.scope.tag.trim().replace(/^#/, "");
-        rule.trigger.property = rule.trigger.property.trim();
         rule.action.property = rule.action.property.trim();
-        for (const condition of [...rule.trigger.conditions, ...rule.guards]) {
-          condition.property = condition.property.trim();
-        }
         if (!validRule(rule)) {
           new Notice(m.invalidRule);
           return;
@@ -182,32 +169,80 @@ class RuleModal extends Modal {
       }));
   }
 
-  private renderConditions(conditions: Condition[], addLabel: string): void {
+  private renderGroup(container: HTMLElement, group: Group): void {
     const m = this.messages;
-    for (const [index, condition] of conditions.entries()) {
-      const setting = new Setting(this.contentEl).setName(m.condition(index + 1))
-        .addText((input) => input.setValue(condition.property).setPlaceholder(m.propertyName)
-          .onChange((value) => { condition.property = value; }))
-        .addDropdown((input) => input
-          .addOption("equals", m.equals).addOption("not-equals", m.notEquals).addOption("empty", m.empty)
-          .setValue(condition.operator).onChange((value) => {
-            condition.operator = value as Operator;
+    for (const [index, row] of group.rows.entries()) {
+      const nested = row.node.kind === "group";
+      const box = container.createDiv({ cls: nested ? "property-reactions-group" : "property-reactions-condition" });
+      const setting = new Setting(box).setClass("property-reactions-expression-row");
+      if (index > 0) {
+        setting.addDropdown((input) => {
+          input.selectEl.setAttribute("aria-label", m.conditionConnector);
+          input.addOption("and", m.and).addOption("or", m.or).setValue(row.connector)
+            .onChange((value) => { row.connector = value as Connector; });
+        });
+      }
+      if (row.node.kind === "group") {
+        setting.controlEl.createSpan({ cls: "property-reactions-group-label", text: m.group });
+      } else {
+        this.renderCondition(setting, row.node);
+      }
+      if (group.rows.length > 1) {
+        setting.addExtraButton((button) => button.setIcon("x")
+          .setTooltip(nested ? m.removeGroup : m.removeCondition).onClick(() => {
+            group.rows.splice(index, 1);
+            group.rows[0].connector = "and";
             this.render();
           }));
-      if (condition.operator !== "empty") {
-        setting.addText((input) => input.setValue(condition.value).setPlaceholder(m.comparisonValue)
-          .onChange((value) => { condition.value = value; }));
       }
-      setting.addExtraButton((button) => button.setIcon("trash-2").setTooltip(m.removeCondition).onClick(() => {
-        conditions.splice(index, 1);
-        this.render();
-      }));
+      if (row.node.kind === "group") this.renderGroup(box, row.node);
     }
-    new Setting(this.contentEl).setDesc(m.allConditionsHint).addButton((button) => button
-      .setButtonText(addLabel).onClick(() => {
-        conditions.push({ property: "", operator: "equals", value: "" });
+    new Setting(container).setClass("property-reactions-expression-row")
+      .addButton((button) => button.setButtonText(m.addCondition).onClick(() => {
+        group.rows.push({ connector: "and", node: newCondition() });
+        this.render();
+      }))
+      .addButton((button) => button.setButtonText(m.addGroup).onClick(() => {
+        group.rows.push({ connector: "and", node: newGroup() });
         this.render();
       }));
+  }
+
+  private renderCondition(setting: Setting, condition: Condition): void {
+    const m = this.messages;
+    setting.addDropdown((input) => {
+      input.selectEl.setAttribute("aria-label", m.conditionSource);
+      for (const source of sources) input.addOption(source, m.sources[source]);
+      input.setValue(condition.source).onChange((value) => {
+        condition.source = value as Source;
+        if (!operatorsFor(condition.source).includes(condition.operator)) condition.operator = "equals";
+        condition.value = "";
+        this.render();
+      });
+    });
+    if (condition.source === "property") {
+      setting.addText((input) => {
+        input.inputEl.setAttribute("aria-label", m.propertyName);
+        input.setValue(condition.property).setPlaceholder("status")
+          .onChange((value) => { condition.property = value.trim(); });
+      });
+    }
+    setting.addDropdown((input) => {
+      input.selectEl.setAttribute("aria-label", m.conditionOperator);
+      for (const operator of operatorsFor(condition.source)) input.addOption(operator, m.operators[operator]);
+      input.setValue(condition.operator).onChange((value) => {
+        condition.operator = value as Operator;
+        this.render();
+      });
+    });
+    if (requiresValue(condition.operator)) {
+      setting.addText((input) => {
+        input.inputEl.setAttribute("aria-label", m.comparisonValue);
+        input.setValue(condition.value).setPlaceholder(valueExamples[condition.source]);
+        if (condition.source === "property") setTooltip(input.inputEl, m.valueHint);
+        input.onChange((value) => { condition.value = value; });
+      });
+    }
   }
 }
 

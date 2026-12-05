@@ -15,6 +15,6 @@ test("localizes summaries without translating user rule names or property values
   for (const locale of ["en", "zh"]) {
     const messages = messagesFor(locale);
     assert.match(messages.confirmDelete("例 Rule"), /例 Rule/);
-    assert.match(messages.ruleSummary(messages.changesTo("status", "done"), "completed"), /status.*done.*completed/);
+    assert.match(messages.ruleSummary(`status ${messages.operators.equals} done`, "completed"), /status.*done.*completed/);
   }
 });

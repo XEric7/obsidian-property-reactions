@@ -1,0 +1,35 @@
+.property-reactions-rule-modal {
+  width: min(52rem, var(--modal-max-width));
+}
+
+.property-reactions-rule-modal .property-reactions-expression-row {
+  padding-block: var(--size-4-2);
+  border-top: 0;
+}
+
+.property-reactions-expression-row .setting-item-info {
+  display: none;
+}
+
+.property-reactions-expression-row .setting-item-control {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+}
+
+.property-reactions-expression-row .setting-item-control input {
+  width: 10ch;
+  flex: 1 1 10ch;
+}
+
+.property-reactions-expression-row .setting-item-control select {
+  max-width: 100%;
+}
+
+.property-reactions-group {
+  border-inline-start: var(--border-width) solid var(--background-modifier-border);
+  padding-inline-start: var(--size-4-2);
+}
+
+.property-reactions-group-label {
+  color: var(--text-muted);
+}
