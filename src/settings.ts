@@ -1,4 +1,4 @@
-import { App, Modal, Notice, PluginSettingTab, setTooltip, Setting, type SettingDefinitionItem } from "obsidian";
+import { App, Modal, Notice, PluginSettingTab, setTooltip, Setting, type SettingDefinitionItem, type TextComponent } from "obsidian";
 import type { Messages } from "./i18n";
 import type PropertyReactions from "./main";
 import type { Change } from "./main";
@@ -6,6 +6,7 @@ import {
   equal, localTimestamp, newCondition, newGroup, newRule, operatorsBySource, operatorsFor, requiresValue, validRule,
   type Condition, type Connector, type Group, type Operator, type Rule, type Source, type ValueMode,
 } from "./rules";
+import { RuleInputSuggest, VaultSuggestions } from "./suggestions";
 
 const sources = Object.keys(operatorsBySource) as Source[];
 const valueExamples: Record<Source, string> = {
@@ -111,11 +112,15 @@ class DeleteRuleModal extends Modal {
 }
 
 class RuleModal extends Modal {
+  private readonly vaultSuggestions: VaultSuggestions;
+  private readonly inputSuggesters: RuleInputSuggest[] = [];
+
   constructor(
     app: App, private readonly messages: Messages, private readonly draft: Rule,
     private readonly save: (rule: Rule) => Promise<void>,
   ) {
     super(app);
+    this.vaultSuggestions = new VaultSuggestions(app);
   }
 
   onOpen(): void {
@@ -124,23 +129,43 @@ class RuleModal extends Modal {
     this.render();
   }
 
-  private render(): void {
+  onClose(): void {
+    this.closeSuggestions();
+    this.contentEl.empty();
+  }
+
+  private closeSuggestions(): void {
+    for (const suggest of this.inputSuggesters.splice(0)) suggest.close();
+  }
+
+  private suggest(
+    input: TextComponent, choices: () => readonly string[], update: (value: string) => void,
+    normalize?: (text: string) => string,
+  ): void {
+    input.onChange(update);
+    this.inputSuggesters.push(new RuleInputSuggest(this.app, input.inputEl, choices, update, normalize));
+  }
+
+  private render(focusCondition?: Condition): void {
     const el = this.contentEl;
     const rule = this.draft;
     const m = this.messages;
+    this.closeSuggestions();
     el.empty();
     new Setting(el).setName(m.ruleName).addText((input) => input.setValue(rule.name)
       .setPlaceholder(m.exampleRuleName).onChange((value) => { rule.name = value; }));
 
     new Setting(el).setName(m.when).setDesc(rule.legacyTrigger ? m.legacyHint : m.whenHint).setHeading();
-    this.renderGroup(el, rule.when);
+    this.renderGroup(el, rule.when, focusCondition);
     if (rule.when.rows.length > 1 || rule.when.rows[0]?.node.kind === "group") {
       el.createDiv({ cls: "setting-item-description", text: m.groupHint });
     }
 
     new Setting(el).setName(m.then).setHeading();
-    new Setting(el).setName(m.targetProperty).addText((input) => input.setValue(rule.action.property)
-      .setPlaceholder("completed").onChange((value) => { rule.action.property = value; }));
+    new Setting(el).setName(m.targetProperty).addText((input) => {
+      input.setValue(rule.action.property).setPlaceholder("completed");
+      this.suggest(input, () => this.vaultSuggestions.properties(), (value) => { rule.action.property = value; });
+    });
     new Setting(el).setName(m.valueToWrite).addDropdown((input) => input
       .addOption("fixed", m.fixedValue)
       .addOption("date", m.localDate)
@@ -169,7 +194,7 @@ class RuleModal extends Modal {
       }));
   }
 
-  private renderGroup(container: HTMLElement, group: Group): void {
+  private renderGroup(container: HTMLElement, group: Group, focusCondition?: Condition): void {
     const m = this.messages;
     for (const [index, row] of group.rows.entries()) {
       const nested = row.node.kind === "group";
@@ -185,7 +210,7 @@ class RuleModal extends Modal {
       if (row.node.kind === "group") {
         setting.controlEl.createSpan({ cls: "property-reactions-group-label", text: m.group });
       } else {
-        this.renderCondition(setting, row.node);
+        this.renderCondition(setting, row.node, row.node === focusCondition);
       }
       if (group.rows.length > 1) {
         setting.addExtraButton((button) => button.setIcon("x")
@@ -195,7 +220,7 @@ class RuleModal extends Modal {
             this.render();
           }));
       }
-      if (row.node.kind === "group") this.renderGroup(box, row.node);
+      if (row.node.kind === "group") this.renderGroup(box, row.node, focusCondition);
     }
     new Setting(container).setClass("property-reactions-expression-row")
       .addButton((button) => button.setButtonText(m.addCondition).onClick(() => {
@@ -208,7 +233,7 @@ class RuleModal extends Modal {
       }));
   }
 
-  private renderCondition(setting: Setting, condition: Condition): void {
+  private renderCondition(setting: Setting, condition: Condition, focus: boolean): void {
     const m = this.messages;
     setting.addDropdown((input) => {
       input.selectEl.setAttribute("aria-label", m.conditionSource);
@@ -217,14 +242,15 @@ class RuleModal extends Modal {
         condition.source = value as Source;
         if (!operatorsFor(condition.source).includes(condition.operator)) condition.operator = "equals";
         condition.value = "";
-        this.render();
+        this.render(condition);
       });
     });
     if (condition.source === "property") {
       setting.addText((input) => {
         input.inputEl.setAttribute("aria-label", m.propertyName);
-        input.setValue(condition.property).setPlaceholder("status")
-          .onChange((value) => { condition.property = value.trim(); });
+        input.setValue(condition.property).setPlaceholder("status");
+        this.suggest(input, () => this.vaultSuggestions.properties(), (value) => { condition.property = value.trim(); });
+        if (focus) input.inputEl.focus();
       });
     }
     setting.addDropdown((input) => {
@@ -240,7 +266,15 @@ class RuleModal extends Modal {
         input.inputEl.setAttribute("aria-label", m.comparisonValue);
         input.setValue(condition.value).setPlaceholder(valueExamples[condition.source]);
         if (condition.source === "property") setTooltip(input.inputEl, m.valueHint);
-        input.onChange((value) => { condition.value = value; });
+        this.suggest(input, () => this.vaultSuggestions.comparisonValues(condition),
+          (value) => { condition.value = value; }, (text) => {
+            const lower = text.toLowerCase();
+            if (condition.source === "tag") return lower.replace(/^#/, "");
+            if (condition.source === "extension") return lower.replace(/^\./, "");
+            if (condition.source === "folder") return lower.replace(/\\/g, "/");
+            return lower;
+          });
+        if (focus && condition.source !== "property") input.inputEl.focus();
       });
     }
   }

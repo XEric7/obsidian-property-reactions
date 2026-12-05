@@ -32,6 +32,7 @@ The whole **When** expression must change from false to true after an edit. For 
 - **Property** reads YAML. **Contains** matches a substring in text or an exact, typed item in a list. Properties also support numeric comparisons and checks for emptiness. Missing properties, `null`, blank strings, and empty lists count as empty. Enter JSON for typed values or use double quotes to force text.
 - **Tag** reads YAML and inline tags. **Equals** matches a complete tag, and **Contains** matches text anywhere in a tag. Tag matching ignores case and an optional leading `#`.
 - **File name** includes the extension. **Current folder** is the note’s parent folder path relative to the vault. Choose **Is in or below** to include its subfolders. **Extension** accepts either `md` or `.md`. Actions write YAML on Markdown notes.
+- The rule editor suggests existing property names, matching values for the selected property, tags, folders, and Markdown filenames. Type to filter, then use the arrow keys and Enter or click a suggestion. You can also enter a custom value.
 - Dates use the device’s local clock and are written as `YYYY-MM-DD` or `YYYY-MM-DDTHH:mm:ss`. If multiple rules match the same event and target the same property, the first applicable write in settings order wins. Plugin writes and undo operations do not trigger other rules.
 
 ## Change history and undo
