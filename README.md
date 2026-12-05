@@ -2,7 +2,7 @@
 
 [简体中文](README.zh-CN.md)
 
-Property Reactions updates a note property when another YAML property changes. Edit a property in Obsidian’s note Properties or in a native Bases table to trigger a rule. The plugin listens for file and metadata events and processes only the changed note, with no polling or vault-wide scans.
+Property Reactions updates a Markdown note’s properties when its rule starts matching. Edit properties in the note or a native Bases table, change tags, or rename or move a note. The plugin reacts to file and metadata events for affected notes.
 
 ## Interface language
 
@@ -12,8 +12,8 @@ Property Reactions follows Obsidian’s language setting. Chinese locales use Si
 
 Property Reactions 0.1.2 and newer require Obsidian 1.13.0 or later.
 
-1. Download `main.js` and `manifest.json` from [GitHub Releases](https://github.com/XEric7/obsidian-property-reactions/releases). To build from source, run `npm ci` and `npm run build`.
-2. Copy both files to `.obsidian/plugins/property-reactions/` in your vault.
+1. Download `main.js`, `manifest.json`, and `styles.css` from [GitHub Releases](https://github.com/XEric7/obsidian-property-reactions/releases). To build from source, run `npm ci` and `npm run build`.
+2. Copy the files to `.obsidian/plugins/property-reactions/` in your vault.
 3. Enable Property Reactions in **Settings → Community plugins**. A fresh install has no rules, and new rules are disabled by default.
 
 ## Example rule
@@ -22,15 +22,18 @@ Go to **Settings → Property Reactions**, add a rule with these settings, then 
 
 | Step | Configuration |
 | --- | --- |
-| When | `status` changes to `done` |
-| And | The note has the `#task` tag, and `completed` is empty |
+| Trigger conditions | Property `status` equals `done` |
+| Only if | Tag equals `#task` AND Property `completed` is empty |
 | Then | Set `completed` to the current local date or date and time |
 
-This rule writes only when `status` transitions to `done` and the other requirements are met. Opening an existing note, editing its body, adding the tag, or clearing `completed` on an already completed task does not backfill the date. If Obsidian has no previous metadata for the note, the first event establishes the baseline.
+Each new rule starts with one trigger condition and an empty **Only if** section. Both sections support **AND**, **OR** and nested **Groups** as parentheses. For example, use `status equals done OR status equals closed` as the trigger and `(tag equals #task OR folder is in or below Projects) AND completed is empty` under **Only if**. At each level, AND is evaluated before OR.
 
-- **When** can also watch for a group of property conditions that has just become true. All conditions in that group must be true. **And** checks the additional conditions at write time. Available operators are **Equals**, **Does not equal**, and **Is empty**.
-- Folder paths are relative to the vault and include subfolders. Tag matching uses the full name and supports YAML and inline tags. When you specify both a folder and a tag, both must match.
-- **Is empty** matches missing properties, `null`, blank strings, and empty lists. `false` and `0` are valid values. Enter plain text directly, or use JSON for numbers, booleans, and lists. Use double quotes to treat values such as `"true"` or `"123"` as text.
+**Trigger conditions** must change from false to true after an edit. **Only if** checks whether the note is eligible at that moment. Leave it empty to allow any note. In the table example, adding `#task` or clearing `completed` on a note already marked `done` leaves the trigger unchanged. Obsidian’s first available snapshot establishes the baseline when there is no known previous state. Rules from 0.1.x keep their original triggers, with folder, tag and additional conditions carried over to **Only if**.
+
+- **Property** reads YAML. **Contains** matches a substring in text or an exact, typed item in a list. Properties also support numeric comparisons and checks for emptiness. Missing properties, `null`, blank strings, and empty lists count as empty. Enter JSON for typed values or use double quotes to force text.
+- **Tag** reads YAML and inline tags. **Equals** matches a complete tag, and **Contains** matches text anywhere in a tag. Tag matching ignores case and an optional leading `#`.
+- **File name** includes the extension. **Current folder** is the note’s parent folder path relative to the vault. Choose **Is in or below** to include its subfolders. **Extension** accepts either `md` or `.md`. Actions write YAML on Markdown notes.
+- The rule editor suggests existing property names, matching values for the selected property, tags, folders, and Markdown filenames. Type to filter, then use the arrow keys and Enter or click a suggestion. You can also enter a custom value.
 - Dates use the device’s local clock and are written as `YYYY-MM-DD` or `YYYY-MM-DDTHH:mm:ss`. If multiple rules match the same event and target the same property, the first applicable write in settings order wins. Plugin writes and undo operations do not trigger other rules.
 
 ## Change history and undo

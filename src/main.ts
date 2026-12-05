@@ -1,12 +1,12 @@
 import {
-  getAllTags, getFrontMatterInfo, getLanguage, normalizePath, Notice, parseFrontMatterTags, parseYaml,
-  Plugin, stringifyYaml, TFile,
+  getFrontMatterInfo, getLanguage, normalizePath, Notice, parseFrontMatterTags, parseYaml,
+  Plugin, stringifyYaml, TFile, TFolder, Vault,
   type CachedMetadata,
 } from "obsidian";
 import { messagesFor } from "./i18n";
 import {
-  actionValue, equal, matches, matchesScope, propertyKey, shouldReact, triggerMatches, validRule,
-  type Properties, type Rule,
+  actionValue, canApplyRule, equal, propertyKey, restoreRule, shouldReact,
+  type NoteContext, type Properties, type Rule,
 } from "./rules";
 import { HistoryModal, ReactionsSettings } from "./settings";
 
@@ -22,6 +22,19 @@ export interface Change {
 }
 
 type PropertyChange = { key: string; before: unknown; after: unknown };
+type Snapshot = { path: string; properties: Properties; inlineTags: string[] };
+
+function inlineTags(cache: CachedMetadata): string[] {
+  return cache.tags?.map(({ tag }) => tag) ?? [];
+}
+
+function context(snapshot: Snapshot): NoteContext {
+  return {
+    path: snapshot.path,
+    properties: snapshot.properties,
+    tags: [...(parseFrontMatterTags(snapshot.properties) ?? []), ...snapshot.inlineTags],
+  };
+}
 
 const skipWrite = new Error("No property update");
 
@@ -45,14 +58,14 @@ export default class PropertyReactions extends Plugin {
   history: Change[] = [];
 
   private active = false;
-  private readonly observed = new WeakMap<TFile, Properties | undefined>();
+  private readonly observed = new WeakMap<TFile, Snapshot | undefined>();
   private readonly echoes = new WeakMap<TFile, Map<string, PropertyChange>>();
   private readonly queues = new WeakMap<TFile, Promise<unknown>>();
   private saving = Promise.resolve();
 
   async onload(): Promise<void> {
-    const data = await this.loadData() as { rules?: Rule[]; history?: Change[] } | null;
-    if (Array.isArray(data?.rules)) this.rules = data.rules.filter((rule) => rule && validRule(rule));
+    const data = await this.loadData() as { rules?: unknown[]; history?: Change[] } | null;
+    if (Array.isArray(data?.rules)) this.rules = data.rules.map(restoreRule).filter((rule) => rule !== undefined);
     if (Array.isArray(data?.history)) this.history = data.history.filter(validChange);
     this.addSettingTab(new ReactionsSettings(this.app, this));
     this.addCommand({
@@ -77,11 +90,10 @@ export default class PropertyReactions extends Plugin {
 
       // Obsidian indexes a modified file asynchronously. Capture its existing cache
       // before reindexing, including notes that have only been edited through Bases.
-      const cache = this.app.metadataCache.getFileCache(file);
-      this.observed.set(file, cache ? { ...cache.frontmatter } : undefined);
+      this.observed.set(file, this.cachedSnapshot(file, file.path));
     }));
     this.registerEvent(this.app.metadataCache.on("changed", (file, text, cache) => {
-      if (!this.observed.has(file)) return;
+      if (file.extension !== "md" || !this.observed.has(file)) return;
       try {
         const info = getFrontMatterInfo(text);
         const current = asProperties(info.exists ? parseYaml(info.frontmatter) : null);
@@ -90,7 +102,7 @@ export default class PropertyReactions extends Plugin {
           this.echoes.delete(file);
           return;
         }
-        this.onMetadataChanged(file, current, cache);
+        this.onNoteChanged(file, { path: file.path, properties: current, inlineTags: inlineTags(cache) });
       } catch {
         // Do not compare across a revision with invalid YAML.
         this.observed.set(file, undefined);
@@ -99,22 +111,43 @@ export default class PropertyReactions extends Plugin {
     }));
     this.registerEvent(this.app.vault.on("rename", (file, oldPath) => {
       this.updateHistoryPaths(oldPath, file.path);
+      if (file instanceof TFile) this.onFileRenamed(file, oldPath);
+      else if (file instanceof TFolder) {
+        Vault.recurseChildren(file, (child) => {
+          if (child instanceof TFile) this.onFileRenamed(child, oldPath + child.path.slice(file.path.length));
+        });
+      }
     }));
     this.registerEvent(this.app.vault.on("delete", (file) => {
       this.updateHistoryPaths(file.path);
     }));
   }
 
-  private onMetadataChanged(file: TFile, current: Properties, cache: CachedMetadata): void {
-    const previous = this.observed.get(file);
+  private cachedSnapshot(file: TFile, path: string): Snapshot | undefined {
+    const cache = this.app.metadataCache.getFileCache(file);
+    return cache ? { path, properties: { ...cache.frontmatter }, inlineTags: inlineTags(cache) } : undefined;
+  }
+
+  private onFileRenamed(file: TFile, oldPath: string): void {
+    if (file.extension !== "md") {
+      this.observed.delete(file);
+      this.echoes.delete(file);
+      return;
+    }
+    const previous = this.observed.has(file) ? this.observed.get(file) : this.cachedSnapshot(file, oldPath);
+    if (!previous || previous.path === file.path) return;
+    this.onNoteChanged(file, { ...previous, path: file.path }, previous);
+  }
+
+  private onNoteChanged(file: TFile, current: Snapshot, previous = this.observed.get(file)): void {
     this.observed.set(file, current);
     // Advance the old side past our writes. A coalesced cache event can still
     // trigger rules for other properties changed by the user.
-    const baseline = { ...previous };
+    const baseline = { ...previous?.properties };
     const echoes = this.echoes.get(file);
     if (echoes) {
       for (const [key, change] of echoes) {
-        const value = Object.hasOwn(current, key) ? current[key] : undefined;
+        const value = Object.hasOwn(current.properties, key) ? current.properties[key] : undefined;
         if (equal(value, change.before) && !equal(value, change.after)) continue;
         if (change.after === undefined) delete baseline[key];
         else Object.defineProperty(baseline, key, { value: change.after, enumerable: true, configurable: true });
@@ -123,9 +156,11 @@ export default class PropertyReactions extends Plugin {
       if (echoes.size === 0) this.echoes.delete(file);
     }
 
-    if (!previous || equal(baseline, current)) return;
-    const tags = getAllTags(cache) ?? [];
-    const rules = this.rules.filter((rule) => shouldReact(rule, baseline, current, file.path, tags));
+    if (!previous || (previous.path === current.path && equal(previous.inlineTags, current.inlineTags)
+      && equal(baseline, current.properties))) return;
+    const before = context({ ...previous, properties: baseline });
+    const after = context(current);
+    const rules = this.rules.filter((rule) => shouldReact(rule, before, after));
     if (rules.length === 0) return;
     void this.enqueue(file, () => this.applyRules(file, current, rules)).catch((error: unknown) => {
       console.error("Property Reactions: write failed", error);
@@ -133,22 +168,18 @@ export default class PropertyReactions extends Plugin {
     });
   }
 
-  private async applyRules(file: TFile, expected: Properties, candidates: Rule[]): Promise<void> {
+  private async applyRules(file: TFile, expected: Snapshot, candidates: Rule[]): Promise<void> {
     const entries: Change[] = [];
     await this.write(file, (current) => {
       const cache = this.app.metadataCache.getFileCache(file);
-      const tags = [
-        ...(parseFrontMatterTags(current) ?? []),
-        ...(cache?.tags?.map(({ tag }) => tag) ?? []),
-      ];
+      const note = context({ path: file.path, properties: current, inlineTags: cache ? inlineTags(cache) : expected.inlineTags });
       const now = new Date();
       const updates = new Map<string, PropertyChange>();
       for (const rule of candidates) {
-        if (!rule.enabled || !this.rules.includes(rule) || !matchesScope(rule.scope, file.path, tags)) continue;
-        if (!triggerMatches(rule, current) || !rule.guards.every((condition) => matches(condition, current))) continue;
+        if (!this.rules.includes(rule) || !canApplyRule(rule, note)) continue;
         const key = propertyKey(current, rule.action.property);
         const before = Object.hasOwn(current, key) ? current[key] : undefined;
-        const original = Object.hasOwn(expected, key) ? expected[key] : undefined;
+        const original = Object.hasOwn(expected.properties, key) ? expected.properties[key] : undefined;
         if (!equal(before, original)) continue;
         const after = actionValue(rule.action, now);
         if (updates.has(key.toLowerCase()) || equal(before, after)) continue;
@@ -205,7 +236,7 @@ export default class PropertyReactions extends Plugin {
     let prior: Map<string, PropertyChange> | undefined;
     try {
       await this.app.fileManager.processFrontMatter(file, (frontmatter: Properties) => {
-        if (!this.active || this.app.vault.getFileByPath(file.path) !== file) throw skipWrite;
+        if (!this.active || file.extension !== "md" || this.app.vault.getFileByPath(file.path) !== file) throw skipWrite;
         const updates = plan(frontmatter);
         if (updates.length === 0) throw skipWrite;
         prior = this.echoes.get(file);
