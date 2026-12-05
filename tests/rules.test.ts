@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  actionValue, matches, matchesGroup, newRule, restoreRule, shouldReact, validRule,
+  actionValue, canApplyRule, matches, matchesGroup, newRule, restoreRule, shouldReact, validRule,
   type Condition, type Connector, type Group, type NoteContext, type Properties, type Rule,
 } from "../src/rules.ts";
 
@@ -53,6 +53,26 @@ test("only the false-to-true transition of a new rule triggers", () => {
   assert.equal(shouldReact({ ...rule, enabled: false }, incomplete, done), false);
 });
 
+test("eligibility is evaluated at the trigger and never starts a rule by itself", () => {
+  const rule = completionRule(group(property("status", "done")));
+  rule.onlyIf = group(
+    group(condition("tag", "equals", "task"), ["or", condition("folder", "within", "Projects")]),
+    ["and", condition("property", "empty", "", "completed")],
+  );
+  const waiting = note({ status: "in-progress" });
+  const done = note({ status: "done" });
+  const eligible = note({ status: "done" }, ["#task"]);
+  assert.equal(shouldReact(rule, waiting, done), false);
+  assert.equal(shouldReact(rule, done, eligible), false);
+  assert.equal(shouldReact(rule, note({ status: "done", completed: "2026-01-01" }, ["#task"]), eligible), false);
+  assert.equal(shouldReact(rule, waiting, eligible), true);
+  assert.equal(shouldReact(rule, waiting, note({ status: "done" }, [], "Projects/T.md")), true);
+  assert.equal(canApplyRule(rule, eligible), true);
+  assert.equal(canApplyRule(rule, done), false);
+  assert.equal(canApplyRule(rule, note({ status: "done", completed: "2026-01-01" }, ["#task"])), false);
+  assert.equal(canApplyRule(rule, note({ status: "in-progress" }, ["#task"])), false);
+});
+
 test("all five sources have scoped, typed comparisons", () => {
   const current = note({ Priority: 3, clients: ["Acme", 2], title: "Project Alpha", completed: null }, ["#Projects/Work", "#task"], "Tasks/Sub/Weekly.md");
   for (const predicate of [
@@ -97,7 +117,8 @@ test("old AND rules keep their original transition and apply all constraints", (
     action: { property: "completed", mode: "date", value: "" },
   });
   assert.ok(rule);
-  assert.equal(rule.when.rows.length, 4);
+  assert.equal(rule.when.rows.length, 1);
+  assert.equal(rule.onlyIf.rows.length, 3);
   const todo = note({ status: "todo" }, ["#task"], "Tasks/Sub/Weekly.md");
   const done = note({ status: "done" }, ["#task"], todo.path);
   assert.equal(shouldReact(rule, todo, done), true);
@@ -119,17 +140,38 @@ test("migrates existing grouped triggers and rejects broken or empty expressions
     action: { property: "completed", mode: "date", value: "" },
   });
   assert.ok(rule);
-  assert.equal(rule.legacyTrigger, undefined);
+  assert.equal(rule.onlyIf.rows.length, 0);
   assert.equal(shouldReact(rule, note({ status: "done", priority: 0 }), note({ status: "done", priority: 1 })), true);
   assert.equal(restoreRule({ ...rule, when: group(property("status", "done"), ["and", { kind: "group", rows: [] }]) }), undefined);
   assert.equal(restoreRule({ ...rule, when: group(condition("extension", "contains", "md")) }), undefined);
+  assert.equal(restoreRule({ ...rule, onlyIf: group({ kind: "group", rows: [] }) }), undefined);
   assert.equal(restoreRule({}), undefined);
+});
+
+test("keeps the whole expression from one-group drafts and separates older preserved triggers", () => {
+  const status = property("status", "done");
+  const tag = condition("tag", "equals", "task");
+  const prior = {
+    id: "preview", name: "Preview rule", enabled: true,
+    action: { property: "completed", mode: "date", value: "" },
+    when: group(status, ["and", tag]),
+  };
+  const plain = restoreRule(prior);
+  const fromLegacy = restoreRule({ ...prior, legacyTrigger: group(status) });
+  assert.ok(plain && fromLegacy);
+  assert.deepEqual(plain.when, prior.when);
+  assert.equal(plain.onlyIf.rows.length, 0);
+  assert.deepEqual(fromLegacy.when, group(status));
+  assert.deepEqual(fromLegacy.onlyIf, group(tag));
+  assert.equal(shouldReact(plain, note({ status: "done" }), note({ status: "done" }, ["#task"])), true);
+  assert.equal(shouldReact(fromLegacy, note({ status: "done" }), note({ status: "done" }, ["#task"])), false);
 });
 
 test("new rules start disabled and actions retain local time and typed values", () => {
   const rule = newRule("draft");
   assert.equal(rule.enabled, false);
   assert.equal(rule.when.rows.length, 1);
+  assert.equal(rule.onlyIf.rows.length, 0);
   assert.equal(validRule(rule), false);
   const now = new Date(2026, 0, 2, 3, 4, 5);
   assert.equal(actionValue({ ...rule.action, mode: "date" }, now), "2026-01-02");

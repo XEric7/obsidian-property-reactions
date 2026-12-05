@@ -22,12 +22,13 @@ Go to **Settings → Property Reactions**, add a rule with these settings, then 
 
 | Step | Configuration |
 | --- | --- |
-| When | Property `status` equals `done` AND Tag equals `#task` AND Property `completed` is empty |
+| Trigger conditions | Property `status` equals `done` |
+| Only if | Tag equals `#task` AND Property `completed` is empty |
 | Then | Set `completed` to the current local date or date and time |
 
-Each new rule starts with one condition. Add more conditions with **AND** or **OR**, or add a **Group** to use parentheses, as in `(status equals done OR status equals closed) AND tag equals #task`. At each level, AND is evaluated before OR.
+Each new rule starts with one trigger condition and an empty **Only if** section. Both sections support **AND**, **OR** and nested **Groups** as parentheses. For example, use `status equals done OR status equals closed` as the trigger and `(tag equals #task OR folder is in or below Projects) AND completed is empty` under **Only if**. At each level, AND is evaluated before OR.
 
-The whole **When** expression must change from false to true after an edit. For the example, changing the status, adding the tag, or clearing a previous completion date can make the expression start matching. Obsidian’s first available snapshot establishes the baseline when there is no known previous state. Rules from 0.1.x retain their original trigger behavior until you edit their **When** expression.
+**Trigger conditions** must change from false to true after an edit. **Only if** checks whether the note is eligible at that moment. Leave it empty to allow any note. In the table example, adding `#task` or clearing `completed` on a note already marked `done` leaves the trigger unchanged. Obsidian’s first available snapshot establishes the baseline when there is no known previous state. Rules from 0.1.x keep their original triggers, with folder, tag and additional conditions carried over to **Only if**.
 
 - **Property** reads YAML. **Contains** matches a substring in text or an exact, typed item in a list. Properties also support numeric comparisons and checks for emptiness. Missing properties, `null`, blank strings, and empty lists count as empty. Enter JSON for typed values or use double quotes to force text.
 - **Tag** reads YAML and inline tags. **Equals** matches a complete tag, and **Contains** matches text anywhere in a tag. Tag matching ignores case and an optional leading `#`.

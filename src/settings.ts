@@ -3,7 +3,7 @@ import type { Messages } from "./i18n";
 import type PropertyReactions from "./main";
 import type { Change } from "./main";
 import {
-  equal, localTimestamp, newCondition, newGroup, newRule, operatorsBySource, operatorsFor, requiresValue, validRule,
+  localTimestamp, newCondition, newGroup, newRule, operatorsBySource, operatorsFor, requiresValue, validRule,
   type Condition, type Connector, type Group, type Operator, type Rule, type Source, type ValueMode,
 } from "./rules";
 import { RuleInputSuggest, VaultSuggestions } from "./suggestions";
@@ -46,7 +46,7 @@ export class ReactionsSettings extends PluginSettingTab {
     const m = this.plugin.messages;
     return this.plugin.rules.map((rule) => ({
       name: rule.name,
-      desc: m.ruleSummary(describeGroup(rule.when, m), rule.action.property),
+      desc: m.ruleSummary(describeGroup(rule.when, m), rule.action.property, describeGroup(rule.onlyIf, m)),
       render: (setting: Setting) => this.renderRule(setting, rule),
     }));
   }
@@ -80,7 +80,6 @@ export class ReactionsSettings extends PluginSettingTab {
   private edit(rule: Rule): void {
     new RuleModal(this.app, this.plugin.messages, structuredClone(rule), async (draft) => {
       const index = this.plugin.rules.indexOf(rule);
-      if (draft.legacyTrigger && !equal(rule.when, draft.when)) delete draft.legacyTrigger;
       if (index < 0) this.plugin.rules.push(draft);
       else this.plugin.rules[index] = draft;
       await this.plugin.persist();
@@ -155,9 +154,12 @@ class RuleModal extends Modal {
     new Setting(el).setName(m.ruleName).addText((input) => input.setValue(rule.name)
       .setPlaceholder(m.exampleRuleName).onChange((value) => { rule.name = value; }));
 
-    new Setting(el).setName(m.when).setDesc(rule.legacyTrigger ? m.legacyHint : m.whenHint).setHeading();
+    new Setting(el).setName(m.when).setDesc(m.whenHint).setHeading();
     this.renderGroup(el, rule.when, focusCondition);
-    if (rule.when.rows.length > 1 || rule.when.rows[0]?.node.kind === "group") {
+
+    new Setting(el).setName(m.onlyIf).setDesc(m.onlyIfHint).setHeading();
+    this.renderGroup(el, rule.onlyIf, focusCondition, true);
+    if ([rule.when, rule.onlyIf].some(({ rows }) => rows.length > 1 || rows[0]?.node.kind === "group")) {
       el.createDiv({ cls: "setting-item-description", text: m.groupHint });
     }
 
@@ -194,7 +196,7 @@ class RuleModal extends Modal {
       }));
   }
 
-  private renderGroup(container: HTMLElement, group: Group, focusCondition?: Condition): void {
+  private renderGroup(container: HTMLElement, group: Group, focusCondition?: Condition, allowEmpty = false): void {
     const m = this.messages;
     for (const [index, row] of group.rows.entries()) {
       const nested = row.node.kind === "group";
@@ -212,11 +214,11 @@ class RuleModal extends Modal {
       } else {
         this.renderCondition(setting, row.node, row.node === focusCondition);
       }
-      if (group.rows.length > 1) {
+      if (allowEmpty || group.rows.length > 1) {
         setting.addExtraButton((button) => button.setIcon("x")
           .setTooltip(nested ? m.removeGroup : m.removeCondition).onClick(() => {
             group.rows.splice(index, 1);
-            group.rows[0].connector = "and";
+            if (group.rows[0]) group.rows[0].connector = "and";
             this.render();
           }));
       }

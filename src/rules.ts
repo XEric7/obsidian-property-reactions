@@ -35,8 +35,8 @@ export interface Rule {
   name: string;
   enabled: boolean;
   when: Group;
+  onlyIf: Group;
   action: { property: string; mode: ValueMode; value: string };
-  legacyTrigger?: Group;
 }
 
 export interface NoteContext {
@@ -59,6 +59,7 @@ export function newRule(id: string): Rule {
     name: "",
     enabled: false,
     when: newGroup(),
+    onlyIf: { kind: "group", rows: [] },
     action: { property: "", mode: "fixed", value: "" },
   };
 }
@@ -181,10 +182,14 @@ export function matchesGroup(group: Group, note: NoteContext): boolean {
   return conjunction;
 }
 
-export function shouldReact(rule: Rule, previous: NoteContext, current: NoteContext): boolean {
+export function canApplyRule(rule: Rule, note: NoteContext): boolean {
   return rule.enabled
-    && !matchesGroup(rule.legacyTrigger ?? rule.when, previous)
-    && matchesGroup(rule.when, current);
+    && matchesGroup(rule.when, note)
+    && (rule.onlyIf.rows.length === 0 || matchesGroup(rule.onlyIf, note));
+}
+
+export function shouldReact(rule: Rule, previous: NoteContext, current: NoteContext): boolean {
+  return canApplyRule(rule, current) && !matchesGroup(rule.when, previous);
 }
 
 
@@ -204,10 +209,10 @@ export function requiresValue(operator: Operator): boolean {
   return operator !== "empty" && operator !== "not-empty";
 }
 
-function validGroup(group: unknown): group is Group {
+function validGroup(group: unknown, allowEmpty = false): group is Group {
   if (!group || typeof group !== "object") return false;
   const candidate = group as Partial<Group>;
-  return candidate.kind === "group" && Array.isArray(candidate.rows) && candidate.rows.length > 0
+  return candidate.kind === "group" && Array.isArray(candidate.rows) && (allowEmpty || candidate.rows.length > 0)
     && candidate.rows.every((row) => row && (row.connector === "and" || row.connector === "or")
       && (row.node?.kind === "group" ? validGroup(row.node) : validCondition(row.node)));
 }
@@ -231,13 +236,14 @@ function validRuleFields(rule: Partial<Rule>): boolean {
 }
 
 export function validRule(rule: Rule): boolean {
-  return validRuleFields(rule) && validGroup(rule.when)
-    && (rule.legacyTrigger === undefined || validGroup(rule.legacyTrigger));
+  return validRuleFields(rule) && validGroup(rule.when) && validGroup(rule.onlyIf, true);
 }
 
 type LegacyCondition = Pick<Condition, "property" | "value"> & { operator: "equals" | "not-equals" | "empty" };
 
-interface LegacyRule extends Omit<Rule, "when" | "legacyTrigger"> {
+type RuleFields = Pick<Rule, "id" | "name" | "enabled" | "action">;
+
+interface LegacyRule extends RuleFields {
   trigger: { kind: "value" | "conditions"; property: string; value: string; conditions: LegacyCondition[] };
   scope: { folder: string; tag: string };
   guards: LegacyCondition[];
@@ -253,9 +259,25 @@ function allOf(conditions: Condition[]): Group {
 
 export function restoreRule(value: unknown): Rule | undefined {
   if (!value || typeof value !== "object") return undefined;
-  if ("when" in value) {
+  if ("onlyIf" in value) {
     const rule = value as Rule;
     return validRule(rule) ? rule : undefined;
+  }
+  if ("when" in value) {
+    const { id, name, enabled, action, when, legacyTrigger } = value as RuleFields & {
+      when: unknown; legacyTrigger?: unknown;
+    };
+    if (!validRuleFields({ id, name, enabled, action }) || !validGroup(when)) return undefined;
+    if (legacyTrigger === undefined) return { id, name, enabled, action, when, onlyIf: allOf([]) };
+    if (!validGroup(legacyTrigger)) return undefined;
+
+    // Earlier development builds appended the old filters to the trigger as AND rows.
+    const count = legacyTrigger.rows.length;
+    const filters = when.rows.slice(count);
+    const canSplit = equal(when.rows.slice(0, count), legacyTrigger.rows)
+      && filters.every(({ connector }) => connector === "and");
+    const onlyIf: Group = canSplit ? { kind: "group", rows: filters } : when;
+    return { id, name, enabled, action, when: legacyTrigger, onlyIf };
   }
   const { id, name, enabled, action, trigger, scope, guards } = value as LegacyRule;
   if (!validRuleFields({ id, name, enabled, action }) || typeof scope?.folder !== "string"
@@ -270,13 +292,9 @@ export function restoreRule(value: unknown): Rule | undefined {
   } else {
     return undefined;
   }
-  const legacyTrigger = allOf(triggers);
-  if (!validGroup(legacyTrigger)) return undefined;
-
   const extra = guards.map(legacyCondition);
   if (scope.folder) extra.push({ kind: "condition", source: "folder", property: "", operator: "within", value: scope.folder });
   if (scope.tag) extra.push({ kind: "condition", source: "tag", property: "", operator: "equals", value: scope.tag });
-  const rule: Rule = { id, name, enabled, action, when: allOf([...triggers, ...extra]) };
-  if (extra.length > 0) rule.legacyTrigger = legacyTrigger;
+  const rule: Rule = { id, name, enabled, action, when: allOf(triggers), onlyIf: allOf(extra) };
   return validRule(rule) ? rule : undefined;
 }

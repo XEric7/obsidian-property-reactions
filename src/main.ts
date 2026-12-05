@@ -5,7 +5,7 @@ import {
 } from "obsidian";
 import { messagesFor } from "./i18n";
 import {
-  actionValue, equal, matchesGroup, propertyKey, restoreRule, shouldReact,
+  actionValue, canApplyRule, equal, propertyKey, restoreRule, shouldReact,
   type NoteContext, type Properties, type Rule,
 } from "./rules";
 import { HistoryModal, ReactionsSettings } from "./settings";
@@ -176,7 +176,7 @@ export default class PropertyReactions extends Plugin {
       const now = new Date();
       const updates = new Map<string, PropertyChange>();
       for (const rule of candidates) {
-        if (!rule.enabled || !this.rules.includes(rule) || !matchesGroup(rule.when, note)) continue;
+        if (!this.rules.includes(rule) || !canApplyRule(rule, note)) continue;
         const key = propertyKey(current, rule.action.property);
         const before = Object.hasOwn(current, key) ? current[key] : undefined;
         const original = Object.hasOwn(expected.properties, key) ? expected.properties[key] : undefined;
